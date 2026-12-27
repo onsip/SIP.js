@@ -846,6 +846,273 @@ describe("API Subscription", () => {
             });
           });
 
+          describe("Bob terminates with probation reason code and retry-after=2", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=probation;retry-after=2`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should receive a NOTIFY", () => {
+              const spy = alice.transportReceiveSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_NOTIFY);
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and not a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should not send a SUBSCRIBE before retry-after seconds", async () => {
+              resetSpies();
+              await soon(1999);
+              expect(alice.transportSendSpy).not.toHaveBeenCalled();
+            });
+
+            it("the subscriber should send a SUBSCRIBE after retry-after seconds", async () => {
+              resetSpies();
+              await soon(2000);
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_SUBSCRIBE);
+            });
+
+            it("the subscription delegate should onNotify()", () => {
+              const spy = subscriptionDelegateMock;
+              expect(spy.onNotify).toHaveBeenCalledTimes(1);
+            });
+
+            it("the subscription state should not change", () => {
+              expect(subscriptionStateSpy).not.toHaveBeenCalled();
+            });
+
+            describe("Alice calls subscribe() during the retry-after wait", () => {
+              beforeEach(async () => {
+                resetSpies();
+                subscriber.subscribe();
+                await alice.transport.waitReceived();
+                const extraHeaders = new Array<string>();
+                extraHeaders.push(`Event: ${receivedEvent}`);
+                extraHeaders.push(`Subscription-State: active;expires=${receivedExpires}`);
+                extraHeaders.push(`Contact: ${bob.userAgent.contact.uri.toString()}`);
+                const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+                new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+                await bob.transport.waitReceived();
+              });
+
+              it("the subscriber should send a SUBSCRIBE", () => {
+                const spy = alice.transportSendSpy;
+                expect(spy.calls.argsFor(0)).toEqual(SIP_SUBSCRIBE);
+              });
+
+              it("the subscriber should not send another SUBSCRIBE when the retry-after timer would have fired", async () => {
+                resetSpies();
+                await soon(2000);
+                expect(alice.transportSendSpy).not.toHaveBeenCalled();
+              });
+            });
+
+            describe("Alice calls unsubscribe() during the retry-after wait", () => {
+              beforeEach(() => {
+                resetSpies();
+                subscriber.unsubscribe();
+              });
+
+              it("the subscriber should send nothing", () => {
+                expect(alice.transportSendSpy).not.toHaveBeenCalled();
+              });
+
+              it("the subscription state should transition to 'terminated'", () => {
+                const spy = subscriptionStateSpy;
+                expect(spy).toHaveBeenCalledTimes(1);
+                expect(spy.calls.argsFor(0)).toEqual([SubscriptionState.Terminated]);
+              });
+
+              it("the subscriber should not send a SUBSCRIBE after retry-after seconds", async () => {
+                resetSpies();
+                jasmine.clock().tick(2000);
+                await Promise.resolve();
+                expect(alice.transportSendSpy).not.toHaveBeenCalled();
+              });
+            });
+
+            describe("Alice calls dispose() during the retry-after wait", () => {
+              beforeEach(() => {
+                resetSpies();
+                subscriber.dispose();
+              });
+
+              it("the subscriber should not send a SUBSCRIBE after retry-after seconds", async () => {
+                resetSpies();
+                jasmine.clock().tick(2000);
+                await Promise.resolve();
+                expect(alice.transportSendSpy).not.toHaveBeenCalled();
+              });
+            });
+          });
+
+          describe("Bob terminates with giveup reason code and retry-after=2", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=giveup;retry-after=2`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and not a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should not send a SUBSCRIBE before retry-after seconds", async () => {
+              resetSpies();
+              await soon(1999);
+              expect(alice.transportSendSpy).not.toHaveBeenCalled();
+            });
+
+            it("the subscriber should send a SUBSCRIBE after retry-after seconds", async () => {
+              resetSpies();
+              await soon(2000);
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_SUBSCRIBE);
+            });
+          });
+
+          describe("Bob terminates with probation reason code and retry-after=2592000", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=probation;retry-after=2592000`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and not a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should not send a SUBSCRIBE immediately or after the unclamped millisecond delay", async () => {
+              resetSpies();
+              jasmine.clock().tick(2592000);
+              await soon();
+              expect(alice.transportSendSpy).not.toHaveBeenCalled();
+            });
+
+            it("the subscriber should send a SUBSCRIBE after the clamped timer delay", async () => {
+              resetSpies();
+              jasmine.clock().tick(2147483647);
+              await soon();
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_SUBSCRIBE);
+            });
+          });
+
+          describe("Bob terminates with probation reason code and a non-numeric retry-after", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=probation;retry-after=abc`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and not a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should not send a SUBSCRIBE", async () => {
+              resetSpies();
+              await soon(10);
+              expect(alice.transportSendSpy).not.toHaveBeenCalled();
+            });
+
+            it("the subscription state should transition to 'terminated'", () => {
+              const spy = subscriptionStateSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual([SubscriptionState.Terminated]);
+            });
+          });
+
+          describe("Bob terminates with probation reason code and a negative retry-after", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=probation;retry-after=-1`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and not a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should not send a SUBSCRIBE", async () => {
+              resetSpies();
+              await soon(10);
+              expect(alice.transportSendSpy).not.toHaveBeenCalled();
+            });
+
+            it("the subscription state should transition to 'terminated'", () => {
+              const spy = subscriptionStateSpy;
+              expect(spy).toHaveBeenCalledTimes(1);
+              expect(spy.calls.argsFor(0)).toEqual([SubscriptionState.Terminated]);
+            });
+          });
+
+          describe("Bob terminates with probation reason code and no retry-after", () => {
+            beforeEach(async () => {
+              resetSpies();
+              const extraHeaders = new Array<string>();
+              extraHeaders.push(`Event: ${receivedEvent}`);
+              extraHeaders.push(`Subscription-State: terminated;reason=probation`);
+              const message = notifierDialog.createOutgoingRequestMessage(C.NOTIFY, { extraHeaders });
+              new UserAgentClient(NonInviteClientTransaction, notifierDialog.userAgentCore, message);
+              await bob.transport.waitReceived();
+            });
+
+            it("the subscriber should receive a NOTIFY, 200", () => {
+              const spy = alice.transportReceiveSpy;
+              expect(spy).toHaveBeenCalledTimes(2);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_NOTIFY);
+              expect(spy.calls.argsFor(1)).toEqual(SIP_200);
+            });
+
+            it("the subscriber should send a 200 to the NOTIFY and then a SUBSCRIBE", () => {
+              const spy = alice.transportSendSpy;
+              expect(spy).toHaveBeenCalledTimes(2);
+              expect(spy.calls.argsFor(0)).toEqual(SIP_200);
+              expect(spy.calls.argsFor(1)).toEqual(SIP_SUBSCRIBE);
+            });
+
+            it("the subscription state should not change", () => {
+              expect(subscriptionStateSpy).not.toHaveBeenCalled();
+            });
+          });
+
           describe("Prior to subscription expiration, ", () => {
             beforeEach(async () => {
               resetSpies();

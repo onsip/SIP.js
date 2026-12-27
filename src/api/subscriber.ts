@@ -136,10 +136,7 @@ export class Subscriber extends Subscription {
     delete this._userAgent._subscriptions[this.id];
 
     // Clear timers
-    if (this.retryAfterTimer) {
-      clearTimeout(this.retryAfterTimer);
-      this.retryAfterTimer = undefined;
-    }
+    this.clearRetryAfterTimer();
 
     // Dispose subscriber request
     this.subscriberRequest.dispose();
@@ -180,6 +177,7 @@ export class Subscriber extends Subscription {
    */
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
   public subscribe(options: SubscriberSubscribeOptions = {}): Promise<void> {
+    this.clearRetryAfterTimer();
     switch (this.subscriberRequest.state) {
       case SubscriptionDialogState.Initial:
         // we can end up here when retrying so only state transition if in SubscriptionState.Initial state
@@ -337,10 +335,24 @@ export class Subscriber extends Subscription {
               case "probation":
               case "giveup":
                 this.initSubscriberRequest();
-                if (subscriptionState.params && subscriptionState.params["retry-after"]) {
-                  this.retryAfterTimer = setTimeout(() => {
+                // RFC 6665 defines retry-after as delta-seconds. setTimeout() takes milliseconds.
+                // https://tools.ietf.org/html/rfc6665#section-4.1.3
+                if (subscriptionState.params && subscriptionState.params["retry-after"] !== undefined) {
+                  const retryAfterDelay = this.retryAfterDelay(subscriptionState.params["retry-after"]);
+                  if (retryAfterDelay === undefined) {
+                    // A retry-after value that is not a non-negative integer cannot be honored.
+                    // Do not re-subscribe immediately.
+                    this.unsubscribe();
+                    return;
+                  }
+                  if (retryAfterDelay > 0) {
+                    this.retryAfterTimer = setTimeout(() => {
+                      this.retryAfterTimer = undefined;
+                      this.subscribe();
+                    }, retryAfterDelay);
+                  } else {
                     this.subscribe();
-                  }, subscriptionState.params["retry-after"]);
+                  }
                 } else {
                   this.subscribe();
                 }
@@ -364,6 +376,30 @@ export class Subscriber extends Subscription {
     request.delegate = {
       onAccept: (response): void => this.onAccepted(response)
     };
+  }
+
+  /**
+   * Convert a Subscription-State retry-after value to a setTimeout delay.
+   * @returns Delay in milliseconds, or undefined if the value is not a non-negative integer.
+   */
+  private retryAfterDelay(value: unknown): number | undefined {
+    if (typeof value !== "string" && typeof value !== "number") {
+      return undefined;
+    }
+    const text = String(value);
+    if (!/^[0-9]+$/.test(text)) {
+      return undefined;
+    }
+    const seconds = Number.parseInt(text, 10);
+    // setTimeout delay is a signed 32-bit integer of milliseconds.
+    return Math.min(seconds * 1000, 2147483647);
+  }
+
+  private clearRetryAfterTimer(): void {
+    if (this.retryAfterTimer) {
+      clearTimeout(this.retryAfterTimer);
+      this.retryAfterTimer = undefined;
+    }
   }
 
   private initSubscriberRequest(): SubscriberRequest {
