@@ -200,7 +200,7 @@ export class SessionManager {
         // An incoming INVITE request may be received at any time and/or while in the process
         // of sending an outgoing INVITE request. So we reject any incoming INVITE in those cases.
         const maxSessions = this.options.maxSimultaneousSessions;
-        if (maxSessions !== 0 && this.managedSessions.length > maxSessions) {
+        if (maxSessions !== 0 && this.managedSessions.length >= maxSessions) {
           this.logger.warn(`[${invitation.id}] Session already in progress, rejecting INVITE...`);
           invitation
             .reject()
@@ -526,7 +526,7 @@ export class SessionManager {
     // An incoming INVITE request may be received at any time and/or while in the process
     // of sending an outgoing INVITE request. So we reject any incoming INVITE in those cases.
     const maxSessions = this.options.maxSimultaneousSessions;
-    if (maxSessions !== 0 && this.managedSessions.length > maxSessions) {
+    if (maxSessions !== 0 && this.managedSessions.length >= maxSessions) {
       return Promise.reject(new Error("Maximum number of sessions already exists."));
     }
 
@@ -1194,6 +1194,19 @@ export class SessionManager {
         });
     };
     session.delegate.onRefer = (referral: Referral): void => {
+      // Guard against a maximum number of pre-existing sessions.
+      // The session being referred is not counted, as it is expected to be replaced by the new session.
+      const maxSessions = this.options.maxSimultaneousSessions;
+      const otherSessions = this.managedSessions.filter((managedSession) => managedSession.session.id !== session.id);
+      if (maxSessions !== 0 && otherSessions.length >= maxSessions) {
+        this.logger.warn(`[${session.id}] Maximum number of sessions already exists, rejecting REFER...`);
+        referral.reject().catch((error: Error) => {
+          this.logger.error(`[${session.id}] Failed to reject REFER`);
+          this.logger.error(error.toString());
+        });
+        return;
+      }
+
       referral
         .accept()
         .then(() => this.sendInvite(referral.makeInviter(referralInviterOptions), referralInviterOptions))
