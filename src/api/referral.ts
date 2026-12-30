@@ -1,3 +1,4 @@
+import { Grammar } from "../grammar/grammar.js";
 import { NameAddrHeader } from "../grammar/name-addr-header.js";
 import { IncomingReferRequest } from "../core/messages/methods/refer.js";
 import { IncomingRequestMessage } from "../core/messages/incoming-request-message.js";
@@ -76,8 +77,13 @@ export class Referral {
     const extraHeaders = (options.extraHeaders || []).slice();
     const replaces = this.replaces;
     if (replaces) {
-      // decodeURIComponent is a holdover from 2c086eb4. Not sure that it is actually necessary
-      extraHeaders.push("Replaces: " + decodeURIComponent(replaces));
+      // The value arrives percent-escaped, so unescaping it gives back whatever octets the peer escaped.
+      // A CRLF among them would carry header fields of the peer into the INVITE.
+      const value = decodeURIComponent(replaces);
+      if (Grammar.parse(value, "Replaces") === -1) {
+        throw new Error("Invalid Replaces in Refer-To header.");
+      }
+      extraHeaders.push("Replaces: " + value);
     }
     const referredBy = this.referredBy;
     if (referredBy) {
