@@ -52,8 +52,14 @@ export class SimpleUser {
           this.delegate?.onCallCreated?.();
         },
         onCallReceived: () => this.delegate?.onCallReceived?.(),
-        onCallHangup: () => {
-          this.session = undefined;
+        onCallHangup: (session: Session) => {
+          // Another session may still be up, for example after a REFER. Keep it under control of the user.
+          if (this.session === session) {
+            this.session = this.sessionManager.managedSessions
+              .map((managedSession) => managedSession.session)
+              .filter((s) => s !== session)
+              .pop();
+          }
           this.delegate?.onCallHangup && this.delegate?.onCallHangup();
         },
         onCallHold: (s: Session, held: boolean) => this.delegate?.onCallHold?.(held),
